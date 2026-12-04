@@ -124,7 +124,7 @@ def is_mantle_openai_responses_model(model: str) -> bool:
         m = m[len("openai.") :]
     if "gpt-oss" in m:
         return False
-    return any(token in m for token in ("gpt-5.3", "gpt-5.4", "gpt-5.5", "gpt-5.6", "gpt-6-astra"))
+    return any(token in m for token in ("gpt-5.3", "gpt-5.4", "gpt-5.5", "gpt-5.6", "gpt-6-astra", "gpt-6.2"))
 
 
 def is_mantle_xai_model(model: str) -> bool:

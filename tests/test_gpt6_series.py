@@ -124,3 +124,95 @@ async def test_gpt6_astra_explicit_chat_without_tools():
     wire = provider.client.chat.completions.create.call_args.kwargs
     assert wire['reasoning_effort'] == 'low'
     assert 'temperature' not in wire
+
+
+async def test_responses_stream_incomplete_sets_length_and_reasoning_tokens():
+    provider = OpenAIProvider(EngineConfig(openai_model='gpt-5.6-terra', openai_api_key='test',
+        reasoning_effort='medium', max_tokens=16384))
+
+    async def _fake_stream():
+        yield SimpleNamespace(type='response.reasoning_summary_text.delta', delta='Thinking about files...')
+        yield SimpleNamespace(
+            type='response.incomplete',
+            response=SimpleNamespace(
+                status='incomplete',
+                incomplete_details=SimpleNamespace(reason='max_output_tokens'),
+                output=[],
+                usage=SimpleNamespace(
+                    total_tokens=30384,
+                    input_tokens=14000,
+                    output_tokens_details=SimpleNamespace(reasoning_tokens=16384),
+                ),
+            ),
+        )
+
+    provider.client.responses.create = AsyncMock(return_value=_fake_stream())
+    resp = await provider._stream_with_retry_responses([{'role': 'user', 'content': 'check files'}])
+    assert resp.content == ''
+    assert resp.finish_reason == 'length'
+    assert resp.reasoning_tokens == 16384
+    assert resp.thinking == 'Thinking about files...'
+
+
+GPT62_MODELS = [
+    'gpt-6.2-astra',
+    'gpt-6.2-astra-healthcare',
+    'gpt-6.2-sol',
+    'gpt-6.2-sol-healthcare',
+]
+
+
+@pytest.mark.parametrize('model', GPT62_MODELS)
+@pytest.mark.parametrize('prefix', ['', 'openai.'])
+def test_gpt62_capabilities(model, prefix):
+    full = prefix + model
+    assert prefers_responses_api(full)
+    assert model_supports_reasoning_effort(full)
+    profile = resolve_model_profile(full)
+    assert profile['max_input_tokens'] == 1_050_000
+    assert profile['max_output_tokens'] == 128_000
+    assert profile['long_context_threshold'] == 272_000
+
+
+@pytest.mark.parametrize('model', GPT62_MODELS)
+@pytest.mark.parametrize('effort', ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+def test_gpt62_responses_request_omits_temperature_and_clamps_effort(model, effort):
+    provider = OpenAIProvider(EngineConfig(openai_model=model, openai_api_key='test',
+        max_tokens=200_000, reasoning_effort=effort, temperature=0.3))
+    kwargs = provider._responses_kwargs([{'role': 'user', 'content': 'hello'}], None)
+    assert kwargs['max_output_tokens'] == 128_000
+    assert 'temperature' not in kwargs
+    expected = 'low' if effort in ('none', 'minimal') else effort
+    assert kwargs.get('reasoning') == ({'effort': expected} if expected else None)
+
+
+@pytest.mark.parametrize('model', GPT62_MODELS)
+async def test_gpt62_chat_completions_omits_temperature_and_bridges_tools(model, monkeypatch):
+    provider = OpenAIProvider(EngineConfig(openai_model=model, openai_api_key='test',
+        openai_wire_api='chat_completions', reasoning_effort='none', temperature=0.5))
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='ok', tool_calls=None),
+        finish_reason='stop')], usage=None)
+    provider.client.chat.completions.create = AsyncMock(return_value=response)
+    await provider._request_once([{'role': 'user', 'content': 'hello'}])
+    wire = provider.client.chat.completions.create.call_args.kwargs
+    assert 'temperature' not in wire
+    assert wire['reasoning_effort'] == 'low'
+
+    responses = AsyncMock(return_value=SimpleNamespace(content='ok'))
+    monkeypatch.setattr(provider, '_stream_with_retry_responses', responses)
+    await provider.chat([LLMMessage('user', 'Read a file')],
+        tools=[NativeToolSchema('read_file', 'Read', {'path': {'type': 'string'}})])
+    responses.assert_awaited_once()
+
+
+def test_future_gpt6_variants_omit_temperature_and_support_effort():
+    from clawagents.providers.llm import openai_model_rejects_temperature
+
+    for model in ('gpt-6.1-sol-healthcare', 'gpt-6.3-astra', 'gpt-6.3-sol-healthcare'):
+        assert openai_model_rejects_temperature(model)
+        assert prefers_responses_api(model)
+        assert model_supports_reasoning_effort(model)
+    assert not openai_model_rejects_temperature('gpt-audio-1.5')
+    assert not openai_model_rejects_temperature('gpt-6-audio')
+
+

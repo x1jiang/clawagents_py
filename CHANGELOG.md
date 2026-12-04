@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.20.103
+
+- **OpenAI GPT-6.2 (`gpt-6.2-astra`, `gpt-6.2-sol`) & Healthcare variants (`gpt-6.2-astra-healthcare`, `gpt-6.2-sol-healthcare`, `gpt-6.1-sol-healthcare`):** omit `temperature` across all GPT-6+ reasoning models (`_is_gpt6_family`), route tool calls through the Responses API (`_GPT6_RESPONSES_ONLY_TOOLS`), clamp `none`/`minimal` reasoning effort to `low` while supporting `low`/`medium`/`high`/`xhigh`/`max`, add `1,050,000` input / `128,000` output / `272,000` long-context model profiles, enable direct OpenAI Fast mode for `gpt-6.2-astra` and `gpt-6.2-sol`, and add Context Observatory sidebar entries.
+
 ## 6.20.102
 
 - **Gemini 4 Hydrogen (`gemini-4-hydrogen`, GA 2026-11-12):** add the `1,048,576` unified input / `65,536` synchronous output model profile (`budget_ratio=0.90`), map `xhigh` / `max` effort to `thinking_config={"thinking_level": "xhigh"}` (`google-genai>=3.3.0` on Python `>=3.11`, clamping cleanly to `"high"` on older SDKs), and clamp `"xhigh"` → `"high"` before prompt-block fallback to `gemini-3.8-flash` across sync and streaming calls.
