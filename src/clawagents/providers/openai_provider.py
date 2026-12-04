@@ -106,11 +106,16 @@ def _bare_openai_model_id(model: str) -> str:
     return m
 
 
+_GPT6_MEDIA_TOKENS: frozenset[str] = frozenset(
+    {"audio", "realtime", "transcribe", "tts", "image"}
+)
+
+
 def _is_gpt6_family(bare: str) -> bool:
     """True for GPT-6+ reasoning/chat models (including 6.1/6.2 and healthcare variants)."""
     if not bare.startswith(("gpt-6-", "gpt-6.")):
         return False
-    return not any(tok in bare for tok in ("audio", "realtime", "transcribe", "tts", "image"))
+    return set(_re.split(r"[-_./]", bare)).isdisjoint(_GPT6_MEDIA_TOKENS)
 
 
 def openai_model_rejects_temperature(model: str) -> bool:
@@ -205,11 +210,15 @@ def is_hosted_muse_model(model: str) -> bool:
 def _requires_responses_for_tools(model: str) -> bool:
     """True when Chat Completions rejects function tools at every effort.
 
-    GPT-6.1 Sol and GPT-6 Astra accept only ``low`` and above, and Chat
-    Completions rejects tools with any ``reasoning_effort`` (verified live
-    2026-10-07), so tool calls must use Responses.
+    GPT-6.1 Sol, GPT-6.2 Astra/Sol, GPT-6 Astra, and future GPT-6+ reasoning
+    models accept only ``low`` and above, and Chat Completions rejects tools
+    with any ``reasoning_effort`` (verified live 2026-10-07), so tool calls
+    must use Responses.
     """
-    return _bare_openai_model_id(model).startswith(_GPT6_RESPONSES_ONLY_TOOLS)
+    bare = _bare_openai_model_id(model)
+    if bare.startswith(_GPT6_RESPONSES_ONLY_TOOLS):
+        return True
+    return _is_gpt6_family(bare) and not bare.startswith(("gpt-6-sol", "gpt-6-luna"))
 
 
 def _responses_only_model_label(model: str) -> str:
@@ -219,7 +228,8 @@ def _responses_only_model_label(model: str) -> str:
             else "GPT-6 Astra" if bare.startswith("gpt-6-astra")
             else "GPT-6.1 Terra" if bare.startswith("gpt-6.1-terra")
             else "GPT-6 Cyber" if bare.startswith("gpt-6-cyber")
-            else "GPT-6.1 Sol")
+            else "GPT-6.1 Sol" if bare.startswith("gpt-6.1-sol")
+            else "GPT-6")
 
 
 def _chat_completions_needs_reasoning_none(model: str) -> bool:
@@ -271,7 +281,9 @@ def clamp_reasoning_effort_for_model(model: str, effort: str | None) -> str | No
     from clawagents.providers.model_classify import is_grok_model
 
     bare = _bare_openai_model_id(model)
-    if bare.startswith(("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-cyber")):
+    if bare.startswith(("gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")):
+        return "low" if effort == "minimal" else effort
+    if bare.startswith(("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-cyber")) or _is_gpt6_family(bare):
         return "low" if effort in ("none", "minimal") else effort
     if is_hosted_muse_model(bare):
         # Meta Model API: "none" is a 400 on reasoning models, and the
@@ -281,9 +293,7 @@ def clamp_reasoning_effort_for_model(model: str, effort: str | None) -> str | No
         if effort == "max" and bare.endswith("-contributor"):
             return "xhigh"
         return effort
-    if _bare_openai_model_id(model).startswith(("gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")):
-        return "low" if effort == "minimal" else effort
-    if not is_grok_model(_bare_openai_model_id(model)):
+    if not is_grok_model(bare):
         return effort
     if effort in _GROK_EFFORT_LEVELS:
         return effort

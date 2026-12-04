@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.20.104
+
+- **GPT-6+ forward-compatibility hardening (`providers/openai_provider.py`, `providers/llm.py`):** use delimiter-bounded media token exclusion (`_GPT6_MEDIA_TOKENS`) in `_is_gpt6_family()`, extend Responses-only tool routing and `none`/`minimal` → `low` effort clamping to future GPT-6+ reasoning models (preserving `gpt-6-sol`, `gpt-6-luna`, and `gpt-6.1-terra`), and add a generic `"GPT-6"` fallback label in `_responses_only_model_label()`.
+
 ## 6.20.103
 
 - **OpenAI GPT-6.2 (`gpt-6.2-astra`, `gpt-6.2-sol`) & Healthcare variants (`gpt-6.2-astra-healthcare`, `gpt-6.2-sol-healthcare`, `gpt-6.1-sol-healthcare`):** omit `temperature` across all GPT-6+ reasoning models (`_is_gpt6_family`), route tool calls through the Responses API (`_GPT6_RESPONSES_ONLY_TOOLS`), clamp `none`/`minimal` reasoning effort to `low` while supporting `low`/`medium`/`high`/`xhigh`/`max`, add `1,050,000` input / `128,000` output / `272,000` long-context model profiles, enable direct OpenAI Fast mode for `gpt-6.2-astra` and `gpt-6.2-sol`, and add Context Observatory sidebar entries.

@@ -123,6 +123,7 @@ from clawagents.providers.openai_provider import (  # noqa: F401
     _NON_REASONING_MODELS,
     _resolve_temperature,
     _bare_openai_model_id,
+    _GPT6_MEDIA_TOKENS,
     _is_gpt6_family,
     openai_model_rejects_temperature,
     _with_temperature,

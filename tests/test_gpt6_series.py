@@ -206,13 +206,25 @@ async def test_gpt62_chat_completions_omits_temperature_and_bridges_tools(model,
 
 
 def test_future_gpt6_variants_omit_temperature_and_support_effort():
-    from clawagents.providers.llm import openai_model_rejects_temperature
+    from clawagents.providers.llm import (
+        _requires_responses_for_tools,
+        clamp_reasoning_effort_for_model,
+        openai_model_rejects_temperature,
+    )
 
     for model in ('gpt-6.1-sol-healthcare', 'gpt-6.3-astra', 'gpt-6.3-sol-healthcare'):
         assert openai_model_rejects_temperature(model)
         assert prefers_responses_api(model)
         assert model_supports_reasoning_effort(model)
+        assert _requires_responses_for_tools(model)
+        assert clamp_reasoning_effort_for_model(model, 'none') == 'low'
+        assert clamp_reasoning_effort_for_model(model, 'minimal') == 'low'
+        assert clamp_reasoning_effort_for_model(model, 'max') == 'max'
+    # Delimiter-bounded media token checks must not false-negative on substrings.
+    assert openai_model_rejects_temperature('gpt-6-watts')
+    assert openai_model_rejects_temperature('gpt-6.2-pilgrimage')
     assert not openai_model_rejects_temperature('gpt-audio-1.5')
     assert not openai_model_rejects_temperature('gpt-6-audio')
+    assert not openai_model_rejects_temperature('gpt-6.2-tts')
 
 
