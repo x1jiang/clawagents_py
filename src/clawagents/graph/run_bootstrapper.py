@@ -752,12 +752,16 @@ class RunBootstrapper:
                     _conv_marker.append(
                         {"role": _m.role, "preview": _preview[:120]}
                     )
-            w.snapshot_turn(
+            snapshot = w.snapshot_turn(
                 idx,
+                chat_id=(meta or {}).get("rewind_chat_id"),
+                turn_id=(meta or {}).get("rewind_turn_id"),
                 user_text=(self.c.task or "")[:2000],
                 message_count=len(messages),
                 conversation_marker=_conv_marker,
             )
+            if meta is not None:
+                meta["prompt_index"] = snapshot.prompt_index
         except Exception:
             logger.debug("rewind snapshot failed", exc_info=True)
 

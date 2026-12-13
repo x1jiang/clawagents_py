@@ -323,3 +323,30 @@ def test_sandbox_project_add_only(tmp_path: Path):
         assert p.network is False
     finally:
         os.chdir(old)
+
+
+def test_rewind_checks_chat_and_turn_before_writing(tmp_path: Path, monkeypatch):
+    from clawagents.config.features import reset
+    from clawagents.memory.hunk_watcher import HunkWatcher
+
+    monkeypatch.setenv("CLAW_FEATURE_SESSION_REWIND", "1")
+    reset()
+    watcher = HunkWatcher(tmp_path)
+    target = tmp_path / "file.txt"
+    target.write_text("one")
+    watcher.record_agent_write("file.txt", "one", prompt_index=1)
+    watcher.snapshot_turn(1, "continue", chat_id="a", turn_id="first")
+    watcher = HunkWatcher(tmp_path)
+    target.write_text("two")
+    watcher.record_agent_write("file.txt", "two", prompt_index=2)
+    second = watcher.snapshot_turn(1, "continue", chat_id="a", turn_id="second")
+    assert second.prompt_index == 2
+    target.write_text("current")
+    assert not watcher.rewind_to_prompt(1, expected_chat_id="b")["ok"]
+    assert not watcher.rewind_to_prompt(1, expected_turn_id="second")["ok"]
+    assert target.read_text() == "current"
+    result = watcher.rewind_to_prompt(2, expected_chat_id="a", expected_turn_id="second")
+    assert result["turn_id"] == "second"
+    assert target.read_text() == "two"
+    assert watcher.rewind_to_prompt(1, expected_chat_id="a", expected_turn_id="first")["ok"]
+    assert watcher.snapshot_turn(2, "continue", chat_id="b", turn_id="third").prompt_index == 3

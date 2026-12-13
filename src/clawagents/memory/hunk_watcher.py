@@ -39,6 +39,8 @@ class RewindSnapshot:
     message_count: int | None = None
     conversation_marker: list[dict[str, str]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
+    chat_id: str | None = None
+    turn_id: str | None = None
 
 
 def is_secret_or_ignored_path(rel: str) -> bool:
@@ -70,6 +72,11 @@ class HunkWatcher:
         self._deltas: list[HunkTurnDelta] = []
         self._store_dir = self.workspace / ".clawagents" / "rewind"
         self._store_dir.mkdir(parents=True, exist_ok=True)
+        self._snapshot_lock = threading.Lock()
+        self._last_slot = max(
+            (int(p.stem[7:]) for p in self._store_dir.glob("prompt_*.json")
+             if p.stem[7:].isdecimal() and len(p.stem) <= 25), default=0
+        )
 
     def record_agent_write(self, rel_path: str, content: str, prompt_index: int | None = None) -> None:
         # Do NOT use str.lstrip("./") — that strips every leading '.' and turns
@@ -120,6 +127,8 @@ class HunkWatcher:
         *,
         message_count: int | None = None,
         conversation_marker: list[dict[str, str]] | None = None,
+        chat_id: str | None = None,
+        turn_id: str | None = None,
     ) -> RewindSnapshot:
         states = {
             p: b.content
@@ -132,12 +141,20 @@ class HunkWatcher:
             file_states=dict(states),
             message_count=message_count,
             conversation_marker=list(conversation_marker or []),
+            chat_id=chat_id,
+            turn_id=turn_id,
         )
-        delta = HunkTurnDelta(prompt_index=prompt_index, file_states=dict(states))
-        self._deltas.append(delta)
-        path = self._store_dir / f"prompt_{prompt_index:04d}.json"
-        path.write_text(json.dumps(asdict(snap), indent=2) + "\n", encoding="utf-8")
-        self._prompt_index = max(self._prompt_index, prompt_index)
+        with self._snapshot_lock:
+            # Multiple conversations share the workspace watcher. Never reuse
+            # another turn's slot after a restart or concurrent allocation.
+            if turn_id:
+                prompt_index = max(prompt_index, self._last_slot + 1)
+                snap.prompt_index = prompt_index
+            path = self._store_dir / f"prompt_{prompt_index:04d}.json"
+            path.write_text(json.dumps(asdict(snap), indent=2) + "\n", encoding="utf-8")
+            self._deltas.append(HunkTurnDelta(prompt_index=prompt_index, file_states=dict(states)))
+            self._last_slot = max(self._last_slot, prompt_index)
+            self._prompt_index = max(self._prompt_index, prompt_index)
         return snap
 
     def list_snapshots(self) -> list[dict[str, Any]]:
@@ -148,6 +165,8 @@ class HunkWatcher:
                 rows.append(
                     {
                         "prompt_index": data.get("prompt_index"),
+                        "chat_id": data.get("chat_id"),
+                        "turn_id": data.get("turn_id"),
                         "user_text": (data.get("user_text") or "")[:200],
                         "message_count": data.get("message_count"),
                         "files": len(data.get("file_states") or {}),
@@ -158,7 +177,10 @@ class HunkWatcher:
                 continue
         return rows
 
-    def rewind_to_prompt(self, prompt_index: int) -> dict[str, Any]:
+    def rewind_to_prompt(
+        self, prompt_index: int, *, expected_chat_id: str | None = None,
+        expected_turn_id: str | None = None,
+    ) -> dict[str, Any]:
         """Restore file contents to snapshot at prompt_index (last write wins)."""
         from clawagents.config.features import is_enabled
 
@@ -174,14 +196,19 @@ class HunkWatcher:
 
         # Prefer on-disk snapshot if present
         snap_path = self._store_dir / f"prompt_{prompt_index:04d}.json"
+        snap_chat = snap_turn = None
         snap_user_text = ""
         snap_message_count: int | None = None
         snap_marker: list[dict[str, str]] = []
         if snap_path.is_file():
             try:
                 data = json.loads(snap_path.read_text(encoding="utf-8"))
-                composed = dict(data.get("file_states") or composed)
+                composed = dict(data["file_states"])
                 snap_user_text = str(data.get("user_text") or "")
+                if data.get("prompt_index") != prompt_index:
+                    return {"ok": False, "error": "Snapshot index mismatch"}
+                snap_chat = data.get("chat_id")
+                snap_turn = data.get("turn_id")
                 raw_mc = data.get("message_count")
                 snap_message_count = int(raw_mc) if raw_mc is not None else None
                 raw_marker = data.get("conversation_marker")
@@ -191,9 +218,13 @@ class HunkWatcher:
                         for m in raw_marker
                         if isinstance(m, dict)
                     ]
-            except (OSError, json.JSONDecodeError, TypeError, ValueError):
-                pass
+            except (OSError, KeyError, TypeError, ValueError, AttributeError):
+                return {"ok": False, "error": "Unreadable rewind snapshot"}
 
+        if expected_chat_id is not None and snap_chat != expected_chat_id:
+            return {"ok": False, "error": "Snapshot does not belong to this chat"}
+        if expected_turn_id is not None and snap_turn != expected_turn_id:
+            return {"ok": False, "error": "Snapshot turn changed"}
         restored = []
         for rel, content in composed.items():
             if ".." in Path(rel).parts or Path(rel).is_absolute():
@@ -220,6 +251,8 @@ class HunkWatcher:
             "ok": True,
             "prompt_index": prompt_index,
             "restored": restored,
+            "chat_id": snap_chat,
+            "turn_id": snap_turn,
             "user_text": snap_user_text,
             "truncate_to_user_text": snap_user_text,
             "message_count": snap_message_count,

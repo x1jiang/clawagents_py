@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.20.108
+
+- Preserve chat and turn identifiers in rewind snapshots. Allow clients to verify both before restoring files, including after a restart.
+
 ## 6.20.107
 
 - Keep token count estimates warm across long transcript scans with bounded, partitioned eviction. Distinguish plain text from multimodal content and preserve exact token multipliers.
