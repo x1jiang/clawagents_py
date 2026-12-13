@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.20.107
+
+- Keep token count estimates warm across long transcript scans with bounded, partitioned eviction. Distinguish plain text from multimodal content and preserve exact token multipliers.
+- Calculate the non-tool share of the compaction budget in linear time, preserving tool order and protected evidence.
+
 ## 6.20.106
 
 - Update latency and decode throughput totals incrementally during long agent runs.

@@ -12,7 +12,9 @@ import json
 import logging
 import math
 import warnings
+from collections import OrderedDict
 from functools import lru_cache
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -126,9 +128,14 @@ def count_tokens(text: str, model: str | None = None) -> int:
     return math.ceil(len(text) / _CHARS_PER_TOKEN_FALLBACK)
 
 
-# Per-message content token cache (hash → tokens). Cleared when it grows too large.
-_CONTENT_TOKEN_CACHE: dict[tuple[Any, ...], int] = {}
-_CONTENT_TOKEN_CACHE_MAX = 4096
+# Striping prevents a sequential scan just over capacity from evicting
+# the entire previous pass in lockstep. Retain only digests, never messages.
+_CACHE_STRIPES = 64
+_CONTENT_TOKEN_CACHE_MAX = 8192
+_CONTENT_TOKEN_CACHE: list[OrderedDict[tuple[Any, ...], int]] = [
+    OrderedDict() for _ in range(_CACHE_STRIPES)
+]
+_CACHE_LOCK = Lock()
 
 
 def _content_cache_key(
@@ -140,13 +147,15 @@ def _content_cache_key(
         payload = content
     else:
         payload = json.dumps(content, sort_keys=True, default=str)
-    digest = hashlib.sha256(payload.encode("utf-8", "surrogatepass")).hexdigest()[:32]
-    return (digest, model or "", round(float(multiplier), 6))
+    digest = hashlib.sha256(payload.encode("utf-8", "surrogatepass")).digest()[:16]
+    return (digest, isinstance(content, str), model or "", multiplier)
 
 
 def clear_token_cache() -> None:
     """Clear memoized per-message token counts (mainly for tests)."""
-    _CONTENT_TOKEN_CACHE.clear()
+    with _CACHE_LOCK:
+        for stripe in _CONTENT_TOKEN_CACHE:
+            stripe.clear()
 
 
 def count_tokens_content(
@@ -156,7 +165,8 @@ def count_tokens_content(
 ) -> int:
     """Count tokens for a message content field (str or multimodal list)."""
     cache_key = _content_cache_key(content, model, multiplier)
-    cached = _CONTENT_TOKEN_CACHE.get(cache_key)
+    stripe = _CONTENT_TOKEN_CACHE[cache_key[0][0] % _CACHE_STRIPES]
+    cached = stripe.get(cache_key)
     if cached is not None:
         return cached
 
@@ -179,9 +189,11 @@ def count_tokens_content(
         )
         base = count_tokens(text, model) + image_count * 500 + file_b64_len // 32
     result = math.ceil(base * multiplier)
-    if len(_CONTENT_TOKEN_CACHE) >= _CONTENT_TOKEN_CACHE_MAX:
-        _CONTENT_TOKEN_CACHE.clear()
-    _CONTENT_TOKEN_CACHE[cache_key] = result
+    # Only writes need coordination. Do not hold the lock while encoding.
+    with _CACHE_LOCK:
+        stripe[cache_key] = result
+        if len(stripe) > _CONTENT_TOKEN_CACHE_MAX // _CACHE_STRIPES:
+            stripe.popitem(last=False)
     return result
 
 

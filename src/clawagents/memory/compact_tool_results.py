@@ -27,7 +27,7 @@ def compact_tool_results(
         return messages, False
 
     b = budgets or DEFAULT_CONTENT_BUDGETS
-    non_tool_chars = sum(_content_chars(m.content) for i, m in enumerate(messages) if i not in tool_indices)
+    non_tool_chars = sum(_content_chars(m.content) for m in messages if m.role != "tool")
     adjusted_max = max(int(max_input_tokens / max(token_multiplier, 0.1)), 1000)
     # Tools share of the window × harness headroom (char ≈ token*4).
     budget_for_tools = max(
