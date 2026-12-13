@@ -178,7 +178,7 @@ def anthropic_model_rejects_sampling_params(model: str) -> bool:
 # Every GPT-6 id this module special-cases. Keep the request-contract helpers
 # below keyed on these tuples so a new model is added in one place.
 _GPT6_MODELS: tuple[str, ...] = (
-    "gpt-6.2-astra", "gpt-6.2-sol",
+    "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
     "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber",
 )
 # Chat Completions rejects function tools on these at every effort.
@@ -188,7 +188,7 @@ _GPT6_MODELS: tuple[str, ...] = (
 # does not document Chat Completions tool calling, so it takes the same
 # conservative route (Responses is documented for it either way).
 _GPT6_RESPONSES_ONLY_TOOLS: tuple[str, ...] = (
-    "gpt-6.2-astra", "gpt-6.2-sol",
+    "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
     "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-cyber",
 )
 
@@ -223,7 +223,8 @@ def _requires_responses_for_tools(model: str) -> bool:
 
 def _responses_only_model_label(model: str) -> str:
     bare = _bare_openai_model_id(model)
-    return ("GPT-6.2 Astra" if bare.startswith("gpt-6.2-astra")
+    return ("GPT-6.3 Astra" if bare.startswith("gpt-6.3-astra")
+            else "GPT-6.2 Astra" if bare.startswith("gpt-6.2-astra")
             else "GPT-6.2 Sol" if bare.startswith("gpt-6.2-sol")
             else "GPT-6 Astra" if bare.startswith("gpt-6-astra")
             else "GPT-6.1 Terra" if bare.startswith("gpt-6.1-terra")
@@ -334,7 +335,7 @@ def supports_openai_fast_mode(model: str) -> bool:
     """Models with documented Fast processing on the direct OpenAI API."""
     m = model.strip().lower()
     return bool(_re.fullmatch(
-        r"(?:gpt-6-(?:astra|sol|luna)|gpt-6\.1-(?:sol|terra)|gpt-6\.2-(?:astra|sol)|gpt-5\.6(?:-(?:sol|terra|luna))?)"
+        r"(?:gpt-6-(?:astra|sol|luna)|gpt-6\.1-(?:sol|terra)|gpt-6\.2-(?:astra|sol)|gpt-6\.3-astra|gpt-5\.6(?:-(?:sol|terra|luna))?)"
         r"(?:-\d{4}-\d{2}-\d{2})?", m,
     ))
 

@@ -205,6 +205,36 @@ async def test_gpt62_chat_completions_omits_temperature_and_bridges_tools(model,
     responses.assert_awaited_once()
 
 
+@pytest.mark.parametrize('model', ['gpt-6.3-astra', 'gpt-6.3-astra-2026-12-10'])
+@pytest.mark.parametrize('fast', [False, True])
+def test_astra_63_profile_and_service_tier(model, fast):
+    profile = resolve_model_profile(model)
+    assert profile['max_input_tokens'] == 922_000
+    assert profile['max_output_tokens'] == 128_000
+    assert profile['long_context_threshold'] == 272_000
+    provider = OpenAIProvider(EngineConfig(
+        openai_model=model, openai_api_key='test', openai_fast_mode=fast,
+        openai_wire_api='chat_completions', reasoning_effort='none', max_tokens=200_000,
+    ))
+    assert provider._should_use_responses(has_tools=True)
+    kwargs = provider._responses_kwargs([{'role': 'user', 'content': 'hello'}], None, stream=True)
+    assert kwargs['service_tier'] == ('fast' if fast else 'default')
+    assert kwargs['reasoning'] == {'effort': 'low'}
+    assert kwargs['max_output_tokens'] == 128_000
+    assert 'temperature' not in kwargs
+
+
+def test_astra_63_fast_excludes_proxies_and_unknown_variants():
+    from clawagents.providers.llm import supports_openai_fast_mode
+
+    assert not supports_openai_fast_mode('gpt-6.3-astra-preview')
+    with pytest.raises(ValueError, match='direct OpenAI'):
+        OpenAIProvider(EngineConfig(
+            openai_model='gpt-6.3-astra', openai_api_key='test', openai_fast_mode=True,
+            openai_base_url='https://proxy.example.test/v1',
+        ))
+
+
 def test_future_gpt6_variants_omit_temperature_and_support_effort():
     from clawagents.providers.llm import (
         _requires_responses_for_tools,

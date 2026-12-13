@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.20.105
+
+- Add GPT-6.3 Astra to Context Observatory. The model profile allows 922,000 input and 128,000 output tokens, with long-context pricing above 272,000 input tokens.
+- Enable opt-in Fast mode on direct OpenAI requests to `gpt-6.3-astra`. Tool calls use Responses. Existing model defaults are unchanged.
+
 ## 6.20.104
 
 - **GPT-6+ forward-compatibility hardening (`providers/openai_provider.py`, `providers/llm.py`):** use delimiter-bounded media token exclusion (`_GPT6_MEDIA_TOKENS`) in `_is_gpt6_family()`, extend Responses-only tool routing and `none`/`minimal` → `low` effort clamping to future GPT-6+ reasoning models (preserving `gpt-6-sol`, `gpt-6-luna`, and `gpt-6.1-terra`), and add a generic `"GPT-6"` fallback label in `_responses_only_model_label()`.
