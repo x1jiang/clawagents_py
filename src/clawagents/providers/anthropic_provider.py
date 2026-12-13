@@ -488,6 +488,9 @@ class AnthropicProvider(_DeferredToolsMixin, LLMProvider):
             kwargs.setdefault("extra_headers", {})["anthropic-beta"] = "thinking-binding-controls-2026-08-01"
         if getattr(self, "_fast_mode", False):
             _attach_anthropic_fast_speed(self.client, kwargs)
+            # Only Opus 5 requires the research-preview Messages API header.
+            if _current_anthropic_model(self.model) == "opus-5":
+                kwargs.setdefault("extra_headers", {})["anthropic-beta"] = "fast-mode-2026-02-01"
         if tools:
             from clawagents.providers.tool_schema import emit_openai_schema_node
 

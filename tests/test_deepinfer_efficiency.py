@@ -461,3 +461,18 @@ async def test_maybe_extract_memories_writes_to_workspace_with_full_tail(tmp_pat
         assert "Late tool output fact" in extracted_file.read_text(encoding="utf-8")
     finally:
         set_overrides({})
+
+
+def test_usage_merged_timings_exclude_only_one_warmup_and_weight_by_time():
+    usage = Usage()
+    usage.add_response(output_tokens=0, elapsed_ms=2500)
+    usage.add_response(output_tokens=5, time_to_first_token_ms=100, elapsed_ms=1100)
+    more = Usage()
+    more.add_response(output_tokens=20, time_to_first_token_ms=200, elapsed_ms=1200)
+    more.add_response(output_tokens=80, time_to_first_token_ms=0, elapsed_ms=2000)
+    usage.merge(more)
+    for sample in (usage, Usage(per_request=list(usage.per_request))):
+        assert sample.steady_decode_tps == 33.33
+        assert sample.avg_ttft_ms == 100
+        assert sample.max_step_ms == 2500
+    assert more.steady_decode_tps == 40

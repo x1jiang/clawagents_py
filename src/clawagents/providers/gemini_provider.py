@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, cast
 try:
     from google import genai
     from google.genai import types
@@ -262,6 +262,11 @@ def _scrub_gemini_contents(contents: list[dict[str, Any]]) -> list[dict[str, Any
         if role in ("user", "model") and parts:
             out.append({"role": role, "parts": parts})
     return out
+
+
+def _gemini_sdk_contents(contents: list[dict[str, Any]]) -> list[types.ContentDict]:
+    """Narrow sanitized role/parts dictionaries at the optional SDK boundary."""
+    return cast("list[types.ContentDict]", contents)
 
 
 def _sanitize_gemini_contents(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -863,7 +868,6 @@ class GeminiProvider(LLMProvider):
         gemini_config = types.GenerateContentConfig(**config_opts)
 
         async def _call(contents: list[dict[str, Any]]) -> LLMResponse:
-            contents = _scrub_gemini_contents(contents)
             if not on_chunk:
                 from clawagents.circuit_breaker import breaker_key as _bk
 
@@ -907,7 +911,7 @@ class GeminiProvider(LLMProvider):
         try:
             resp = await self.client.aio.models.generate_content(
                 model=self.model,
-                contents=user_contents,
+                contents=_gemini_sdk_contents(user_contents),
                 config=gemini_config,
             )
         except Exception as exc:
@@ -919,7 +923,7 @@ class GeminiProvider(LLMProvider):
             logger.warning("  [gemini] SDK shape error — retrying after scrub")
             resp = await self.client.aio.models.generate_content(
                 model=self.model,
-                contents=cleaned,
+                contents=_gemini_sdk_contents(cleaned),
                 config=gemini_config,
             )
         fn_calls: list[NativeToolCall] | None = None
@@ -1063,7 +1067,7 @@ class GeminiProvider(LLMProvider):
             try:
                 stream = await self.client.aio.models.generate_content_stream(
                     model=self.model,
-                    contents=user_contents,
+                    contents=_gemini_sdk_contents(user_contents),
                     config=gemini_config,
                 )
 

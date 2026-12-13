@@ -709,6 +709,30 @@ async def test_anthropic_fast_mode_sends_speed_on_2x_and_extra_body_on_095(monke
     assert legacy_create_called["extra_body"] == {"speed": "fast"}
 
 
+@pytest.mark.parametrize("model, fast, expected", [
+    ("claude-opus-5", True, "fast-mode-2026-02-01"),
+    ("claude-opus-5-20260901", True, "fast-mode-2026-02-01"),
+    ("claude-opus-5", False, None),
+    ("claude-opus-5-5", True, None),
+    ("claude-fable-5-2", True, "thinking-binding-controls-2026-08-01"),
+])
+async def test_anthropic_fast_headers(model, fast, expected):
+    provider = llm.AnthropicProvider(EngineConfig(
+        anthropic_api_key="test", anthropic_model=model, anthropic_fast_mode=fast,
+    ))
+    captured = {}
+
+    async def create(**kwargs):
+        captured.update(kwargs)
+        return anthropic_response()
+
+    await provider.client.close()
+    provider.client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    await provider.chat([llm.LLMMessage("user", "hello")])
+    assert captured.get("extra_headers", {}).get("anthropic-beta") == expected
+    assert (captured.get("speed") == "fast") is fast
+
+
 def test_anthropic_fast_mode_rejects_unsupported_model_or_proxy():
     for cfg in (
         EngineConfig(anthropic_api_key="test", anthropic_model="claude-sonnet-4-5", anthropic_fast_mode=True),

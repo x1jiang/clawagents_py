@@ -174,6 +174,7 @@ from clawagents.providers.gemini_provider import (  # noqa: F401
     _scrub_gemini_function_call,
     _scrub_gemini_part,
     _scrub_gemini_contents,
+    _gemini_sdk_contents,
     _sanitize_gemini_contents,
     _is_gemini_history_400,
     GEMINI_ANSWER_NUDGE,

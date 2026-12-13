@@ -70,6 +70,33 @@ class Usage:
     peak_memory_bytes: int = 0
     per_request: list[RequestUsage] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        # Keep timing summaries out of the public dataclass/wire schema.
+        self._ttft_total = 0.0
+        self._ttft_count = 0
+        self._max_elapsed: float | None = None
+        self._decode_count = 0
+        self._steady_tokens = 0
+        self._steady_ms = 0.0
+        for req in self.per_request:
+            self._record_timing(req)
+
+    def _record_timing(self, req: RequestUsage) -> None:
+        if req.time_to_first_token_ms is not None:
+            self._ttft_total += req.time_to_first_token_ms
+            self._ttft_count += 1
+        if req.elapsed_ms is not None:
+            if self._max_elapsed is None or req.elapsed_ms > self._max_elapsed:
+                self._max_elapsed = req.elapsed_ms
+        if req.output_tokens > 0 and req.decode_ms is not None and req.decode_ms >= 1:
+            # First valid sample is provisional until a steady sample arrives.
+            if self._decode_count == 1:
+                self._steady_tokens = 0
+                self._steady_ms = 0.0
+            self._steady_tokens += req.output_tokens
+            self._steady_ms += req.decode_ms
+            self._decode_count += 1
+
     def add_response(
         self,
         *,
@@ -124,6 +151,7 @@ class Usage:
         if self.time_to_first_token_ms is None and time_to_first_token_ms is not None:
             self.time_to_first_token_ms = time_to_first_token_ms
         self.peak_memory_bytes = max(self.peak_memory_bytes, peak_memory_bytes)
+        self._record_timing(req)
         self.per_request.append(req)
         return req
 
@@ -140,6 +168,8 @@ class Usage:
         if self.time_to_first_token_ms is None:
             self.time_to_first_token_ms = other.time_to_first_token_ms
         self.peak_memory_bytes = max(self.peak_memory_bytes, other.peak_memory_bytes)
+        for req in other.per_request:
+            self._record_timing(req)
         self.per_request.extend(other.per_request)
 
     def sample_memory(self, memory_bytes: int | None = None) -> int:
@@ -169,32 +199,20 @@ class Usage:
 
     @property
     def avg_ttft_ms(self) -> float | None:
-        vals = [r.time_to_first_token_ms for r in self.per_request if r.time_to_first_token_ms is not None]
-        if not vals:
+        if not self._ttft_count:
             return self.time_to_first_token_ms
-        return round(sum(vals) / len(vals), 2)
+        return round(self._ttft_total / self._ttft_count, 2)
 
     @property
     def steady_decode_tps(self) -> float | None:
-        """Steady-state decode throughput (tok/s), excluding warmup call #0 when >=2 samples exist."""
-        samples = [
-            (r.output_tokens, r.decode_ms)
-            for r in self.per_request
-            if r.output_tokens > 0 and r.decode_ms is not None and r.decode_ms >= 1.0
-        ]
-        if not samples:
+        """Decode throughput excluding the first valid sample once two exist."""
+        if not self._decode_count:
             return None
-        steady = samples[1:] if len(samples) >= 2 else samples
-        tot_out = sum(o for o, _ in steady)
-        tot_ms = sum(ms for _, ms in steady if ms is not None)
-        if tot_out <= 0 or tot_ms < 1.0:
-            return None
-        return round(tot_out / (tot_ms / 1000.0), 2)
+        return round(self._steady_tokens / (self._steady_ms / 1000.0), 2)
 
     @property
     def max_step_ms(self) -> float | None:
-        vals = [r.elapsed_ms for r in self.per_request if r.elapsed_ms is not None]
-        return round(max(vals), 2) if vals else None
+        return round(self._max_elapsed, 2) if self._max_elapsed is not None else None
 
     @property
     def cache_hit_ratio(self) -> float:

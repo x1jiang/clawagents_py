@@ -359,7 +359,41 @@ async def test_pty_start_uses_shell_session_cwd(tmp_path, monkeypatch: pytest.Mo
         run_context=Ctx(),
     )
     assert r.success, r.error
-    assert str(tmp_path) in (r.output or "") or "session_id=" in (r.output or "")
+    assert f"cwd={tmp_path.resolve()}" in r.output
+    assert str(tmp_path.resolve()) in r.output.split("exit_code=", 1)[-1].replace("\n", "")
+
+
+def test_pty_argv_is_literal_and_preserves_spaces():
+    pytest.importorskip("pexpect")
+    pytest.importorskip("pyte")
+    from clawagents.tools.pty_session import PtySession
+
+    session = PtySession(["/usr/bin/printf", "<%s>", "two words", "", "$HOME; echo"])
+    try:
+        session._reader.join(timeout=2)
+        assert session.screen_text() == "<two words><><$HOME; echo>"
+    finally:
+        session.stop()
+
+
+def test_pty_split_utf8_output():
+    import threading
+    from types import SimpleNamespace
+    from clawagents.tools.pty_session import PtySession
+
+    chunks = iter([b"start \xe4", b"\xb8\xad end"])
+    output = []
+    session = PtySession.__new__(PtySession)
+    session._child = SimpleNamespace(
+        read_nonblocking=lambda **kw: next(chunks), isalive=lambda: False, close=lambda: None,
+    )
+    session._stream = SimpleNamespace(feed=output.append)
+    session._ended = False
+    session._lock = threading.Lock()
+    session._raw_tail = bytearray()
+    session._generation = 0
+    session._read_loop()
+    assert "".join(output) == "start 中 end"
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ Without them, tools return a clear install hint.
 
 from __future__ import annotations
 
+import codecs
 import os
 import re
 import threading
@@ -87,14 +88,19 @@ class PtySession:
         self._lock = threading.Lock()
         self._generation = 0
 
-        cmd = command or os.environ.get("SHELL", "/bin/bash")
-        if isinstance(cmd, list):
-            cmd = " ".join(cmd)
+        # Command strings use shell syntax. An argv list must preserve literal
+        # arguments, including spaces, empty strings and shell metacharacters.
+        if not command:
+            argv = [os.environ.get("SHELL") or "/bin/bash"]
+        elif isinstance(command, str):
+            argv = ["/bin/sh", "-c", command]
+        else:
+            argv = command
 
         self._screen = pyte.Screen(cols, rows)
         self._stream = pyte.Stream(self._screen)
         self._child = pexpect.spawn(
-            cmd,
+            argv[0], argv[1:],
             cwd=cwd or os.getcwd(),
             env=_sanitized_pty_env(env),
             encoding=None,
@@ -108,11 +114,18 @@ class PtySession:
         self._drain()
 
     def _read_loop(self) -> None:
+        # A read boundary can split a multibyte terminal character.
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         while not self._ended:
             try:
                 data = self._child.read_nonblocking(size=4096, timeout=0.2)
             except Exception:
                 if not self._child.isalive():
+                    remaining = decoder.decode(b"", final=True)
+                    if remaining:
+                        with self._lock:
+                            self._stream.feed(remaining)
+                            self._generation += 1
                     self._ended = True
                     try:
                         self._child.close()
@@ -126,11 +139,7 @@ class PtySession:
                 self._raw_tail.extend(data[-2048:])
                 if len(self._raw_tail) > 4096:
                     self._raw_tail = self._raw_tail[-2048:]
-                try:
-                    text = data.decode("utf-8", errors="replace")
-                except Exception:
-                    text = str(data)
-                self._stream.feed(text)
+                self._stream.feed(decoder.decode(data))
                 self._generation += 1
 
     def _drain(self) -> None:

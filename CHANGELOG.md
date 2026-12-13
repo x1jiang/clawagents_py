@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.20.106
+
+- Update latency and decode throughput totals incrementally during long agent runs.
+- Preserve literal PTY argument lists, interpret command strings with the shell, and decode split UTF-8 terminal output correctly.
+- Send the Fast mode preview header for Claude Opus 5. Remove a redundant Gemini history cleanup pass and narrow sanitized content types at the SDK boundary.
+
 ## 6.20.105
 
 - Add GPT-6.3 Astra to Context Observatory. The model profile allows 922,000 input and 128,000 output tokens, with long-context pricing above 272,000 input tokens.
