@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.20.109
+
+- Read bounded JSONL history from the end of the file. Zero-length history requests return no messages across backends.
+- Serialize SQLite writes and repair duplicate message positions on session open. Zero or negative undo counts leave messages untouched.
+
 ## 6.20.108
 
 - Preserve chat and turn identifiers in rewind snapshots. Allow clients to verify both before restoring files, including after a restart.

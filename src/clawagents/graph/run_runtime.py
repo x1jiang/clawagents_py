@@ -88,7 +88,7 @@ async def session_get_items(
     limit: int | None = None,
 ) -> list[LLMMessage]:
     """Read session history across the supported session protocol variants."""
-    if session is None:
+    if session is None or limit == 0:
         return []
     getter = getattr(session, "get_items", None)
     if getter is None:

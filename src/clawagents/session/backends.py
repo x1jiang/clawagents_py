@@ -24,7 +24,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, Iterable, Protocol, runtime_checkable
+from typing import Any, BinaryIO, Iterable, Iterator, Protocol, runtime_checkable
 
 from clawagents.providers.llm import LLMMessage
 
@@ -77,6 +77,8 @@ class InMemorySession:
         self._lock = threading.Lock()
 
     async def get_items(self, limit: int | None = None) -> list[LLMMessage]:
+        if limit == 0:
+            return []
         with self._lock:
             items = list(self._items)
         if limit is not None and limit >= 0:
@@ -97,6 +99,26 @@ class InMemorySession:
     async def clear_session(self) -> None:
         with self._lock:
             self._items.clear()
+
+
+def _reverse_lines(stream: BinaryIO) -> Iterator[bytes]:
+    """Read complete lines newest first. Join long lines once before decoding."""
+    end = stream.seek(0, 2)
+    fragments: list[bytes] = []
+    while end:
+        size = min(end, 65536)
+        end -= size
+        stream.seek(end)
+        parts = stream.read(size).split(b"\n")
+        if len(parts) > 1:
+            fragments.append(parts.pop())
+            yield b"".join(reversed(fragments))
+            fragments.clear()
+            for line in reversed(parts[1:]):
+                yield line
+        fragments.append(parts[0])
+    if fragments:
+        yield b"".join(reversed(fragments))
 
 
 class JsonlFileSession:
@@ -129,28 +151,31 @@ class JsonlFileSession:
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
-    def _read_all(self) -> list[LLMMessage]:
-        if not self.file_path.exists():
-            return []
+    def _read_all(self, limit: int | None = None) -> list[LLMMessage]:
+        bounded = limit is not None and limit > 0
         items: list[LLMMessage] = []
-        with self.file_path.open("r", encoding="utf-8") as f:
-            for line in f:
-                stripped = line.strip()
-                if not stripped:
-                    continue
-                try:
-                    items.append(_dict_to_message(json.loads(stripped)))
-                except (json.JSONDecodeError, KeyError, TypeError):
-                    # skip malformed lines rather than bail the whole session
-                    continue
+        try:
+            with self.file_path.open("rb") as stream:
+                for raw in _reverse_lines(stream) if bounded else stream:
+                    if not raw.strip():
+                        continue
+                    try:
+                        items.append(_dict_to_message(json.loads(raw.decode("utf-8"))))
+                    except (ValueError, KeyError, TypeError, RecursionError):
+                        continue
+                    if bounded and len(items) == limit:
+                        break
+        except FileNotFoundError:
+            return []
+        if bounded:
+            items.reverse()
         return items
 
     async def get_items(self, limit: int | None = None) -> list[LLMMessage]:
+        if limit == 0:
+            return []
         with self._lock:
-            items = self._read_all()
-        if limit is not None and limit >= 0:
-            return items[-limit:]
-        return items
+            return self._read_all(limit)
 
     async def add_items(self, items: Iterable[LLMMessage]) -> None:
         items_list = list(items)
@@ -236,19 +261,35 @@ class SQLiteSession:
                 "INSERT OR IGNORE INTO sessions(session_id) VALUES (?)",
                 (self.session_id,),
             )
+            # Older writers treated MAX(ord) == 0 as an empty session.
+            # Repair affected sessions only, retaining IDs, payloads and insertion order.
+            if conn.execute(
+                "SELECT 1 FROM messages WHERE session_id = ? GROUP BY ord HAVING COUNT(*) > 1 LIMIT 1",
+                (self.session_id,),
+            ).fetchone():
+                rows = conn.execute(
+                    "SELECT id FROM messages WHERE session_id = ? ORDER BY ord, id",
+                    (self.session_id,),
+                ).fetchall()
+                conn.executemany(
+                    "UPDATE messages SET ord = ? WHERE id = ?",
+                    ((i, row[0]) for i, row in enumerate(rows)),
+                )
             conn.commit()
 
     async def get_items(self, limit: int | None = None) -> list[LLMMessage]:
+        if limit == 0:
+            return []
         with self._lock, self._conn() as conn:
             if limit is None or limit < 0:
                 cur = conn.execute(
-                    "SELECT payload FROM messages WHERE session_id = ? ORDER BY ord ASC",
+                    "SELECT payload FROM messages WHERE session_id = ? ORDER BY ord ASC, id ASC",
                     (self.session_id,),
                 )
                 rows = cur.fetchall()
             else:
                 cur = conn.execute(
-                    "SELECT payload FROM messages WHERE session_id = ? ORDER BY ord DESC LIMIT ?",
+                    "SELECT payload FROM messages WHERE session_id = ? ORDER BY ord DESC, id DESC LIMIT ?",
                     (self.session_id, limit),
                 )
                 rows = list(reversed(cur.fetchall()))
@@ -259,11 +300,12 @@ class SQLiteSession:
         if not items_list:
             return
         with self._lock, self._conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
                 "SELECT COALESCE(MAX(ord), -1) FROM messages WHERE session_id = ?",
                 (self.session_id,),
             )
-            next_ord = (cur.fetchone()[0] or -1) + 1
+            next_ord = int(cur.fetchone()[0]) + 1
             try:
                 from clawagents.session.search import ensure_fts5
 
@@ -281,9 +323,10 @@ class SQLiteSession:
 
     async def pop_item(self) -> LLMMessage | None:
         with self._lock, self._conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
                 "SELECT id, payload FROM messages WHERE session_id = ? "
-                "ORDER BY ord DESC LIMIT 1",
+                "ORDER BY ord DESC, id DESC LIMIT 1",
                 (self.session_id,),
             )
             row = cur.fetchone()
@@ -321,7 +364,7 @@ class SQLiteSession:
     async def undo_last(self, count: int = 1) -> list[LLMMessage]:
         """Pop the last *count* messages (Hermes /undo)."""
         removed: list[LLMMessage] = []
-        for _ in range(max(1, count)):
+        for _ in range(count):
             item = await self.pop_item()
             if item is None:
                 break
