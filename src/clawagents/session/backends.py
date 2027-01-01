@@ -191,20 +191,24 @@ class JsonlFileSession:
 
     async def pop_item(self) -> LLMMessage | None:
         with self._lock:
-            items = self._read_all()
-            if not items:
+            try:
+                stream = self.file_path.open("r+b")
+            except FileNotFoundError:
                 return None
-            popped = items.pop()
-            if items:
-                payload = "\n".join(
-                    json.dumps(_message_to_dict(it), ensure_ascii=False)
-                    for it in items
-                ) + "\n"
-            else:
-                payload = ""
-            with self.file_path.open("w", encoding="utf-8") as f:
-                f.write(payload)
-            return popped
+            with stream:
+                # _reverse_lines includes the empty row after a final LF.
+                # Count raw bytes so CRLF and multibyte text keep exact offsets.
+                end = stream.seek(0, 2)
+                for raw in _reverse_lines(stream):
+                    start = end - len(raw)
+                    end = start - 1
+                    try:
+                        message = _dict_to_message(json.loads(raw.decode("utf-8")))
+                    except (ValueError, KeyError, TypeError, RecursionError):
+                        continue
+                    stream.truncate(start)
+                    return message
+                return None
 
     async def clear_session(self) -> None:
         with self._lock:

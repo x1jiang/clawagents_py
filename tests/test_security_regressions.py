@@ -188,8 +188,11 @@ class TestSnapshotConfinement:
         inside.write_text("hello")
 
         monkeypatch.chdir(work)
-        registry._snapshot_before_write("write_file", {"path": str(secret)})
-        registry._snapshot_before_write("write_file", {"path": str(inside)})
+        from clawagents.config.features import temporary_overrides
+
+        with temporary_overrides({"file_snapshots": True}):
+            registry._snapshot_before_write("write_file", {"path": str(secret)})
+            registry._snapshot_before_write("write_file", {"path": str(inside)})
 
         snapped = [p.name for p in work.glob(".clawagents/snapshots/**/*") if p.is_file()]
         assert "secret.txt" not in snapped, "outside-workspace file was exfiltrated"

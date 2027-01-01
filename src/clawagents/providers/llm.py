@@ -192,6 +192,7 @@ from clawagents.providers.gemini_provider import (  # noqa: F401
     _gemini_part_from_block,
     _gemini_38_model,
     _gemini_hydrogen_model,
+    _gemini_supports_xhigh,
     _sdk_supports_xhigh_thinking_level,
     _gemini_thinking_level_for_effort,
     _GEMINI_BLOCK_FINISH_REASONS,

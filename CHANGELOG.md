@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.20.110
+
+- Add Claude Opus 5.6 and Sonnet 5.6 with adaptive thinking. Add Gemini Neon and Helium with extra-high thinking and support Helium's minimal setting for short tasks. Existing model defaults stay unchanged.
+- Undo the last JSONL message by reading from the end and truncating the file. Earlier records retain their original bytes.
+
 ## 6.20.109
 
 - Read bounded JSONL history from the end of the file. Zero-length history requests return no messages across backends.

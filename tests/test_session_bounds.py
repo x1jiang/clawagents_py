@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import pytest
 from concurrent.futures import ThreadPoolExecutor
 
 from clawagents.graph.run_runtime import session_get_items
@@ -62,3 +63,22 @@ def test_concurrent_sqlite_positions(tmp_path):
     with sqlite3.connect(path) as cx:
         rows = cx.execute("SELECT ord FROM messages ORDER BY ord").fetchall()
     assert rows == [(i,) for i in range(40)]
+
+
+async def test_jsonl_pop_preserves_prefix_and_handles_partial_tail(tmp_path, monkeypatch):
+    session = JsonlFileSession("id", dir_path=tmp_path)
+    path = session.file_path
+    assert await session.pop_item() is None
+    prefix = b'{"role":"user", "content":"first","extra":1}\r\n'
+    await session.add_items([msg("界" * 90000)])
+    tail = path.read_bytes().rstrip()
+    monkeypatch.setattr(session, "_read_all", lambda: pytest.fail("unexpected full history read"))
+    for ending in [b"", b"\n", b"\r\n\xff\n{broken"]:
+        path.write_bytes(prefix + tail + ending)
+        assert (await session.pop_item()).content == "界" * 90000
+        assert path.read_bytes() == prefix
+        assert (await session.pop_item()).content == "first"
+        assert path.read_bytes() == b""
+    path.write_bytes(b"{broken")
+    assert await session.pop_item() is None
+    assert path.read_bytes() == b"{broken"

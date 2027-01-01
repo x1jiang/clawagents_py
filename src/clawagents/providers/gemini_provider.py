@@ -633,12 +633,16 @@ def _gemini_part_from_block(part: Any) -> dict[str, Any] | None:
 
 
 def _gemini_38_model(model: str) -> bool:
-    # Keep the migration scoped to 3.8 and 4.x (Argon, Carbon, Hydrogen); 3.7 and older retain their sampling API.
-    return bool(_re.search(r"(?:^|/)gemini-(?:3\.8|4(?:-(?:argon|carbon|hydrogen))?)(?:-|$)", (model or "").lower()))
+    # Helium has no numeric generation in its API ID.
+    return bool(_re.search(r"(?:^|/)gemini-(?:3\.8|4|helium)(?:-|$)", (model or "").lower()))
 
 
 def _gemini_hydrogen_model(model: str) -> bool:
     return bool(_re.search(r"(?:^|/)gemini-4-hydrogen(?:-|$)", (model or "").strip().lower()))
+
+
+def _gemini_supports_xhigh(model: str) -> bool:
+    return bool(_re.search(r"(?:^|/)gemini-(?:4-(?:hydrogen|neon)|helium)(?:-|$)", model.strip().lower()))
 
 
 def _sdk_supports_xhigh_thinking_level() -> bool:
@@ -649,14 +653,15 @@ def _sdk_supports_xhigh_thinking_level() -> bool:
 def _gemini_thinking_level_for_effort(model: str, effort: str | None) -> str | None:
     if not effort:
         return None
+    if effort in ("none", "minimal") and _re.search(r"(?:^|/)gemini-helium(?:-|$)", model.strip().lower()):
+        return "minimal"
     if effort in ("none", "minimal", "low"):
         return "low"
     if effort == "medium":
         return "medium"
     if effort == "high":
         return "high"
-    # Higher effort levels ("xhigh", "max", etc.): xhigh is exclusive to Hydrogen.
-    if _gemini_hydrogen_model(model):
+    if _gemini_supports_xhigh(model):
         if _sdk_supports_xhigh_thinking_level():
             return "xhigh"
         logger.warning(
@@ -708,14 +713,14 @@ def _gemini_prompt_block_reason(resp_or_chunk: Any) -> str | None:
 
 def _gemini_4_fallback_model(model: str) -> str | None:
     m = (model or "").strip().lower()
-    if _re.search(r"(?:^|/)gemini-4(?:-(?:argon|carbon|hydrogen))?(?:-|$)", m):
+    if _re.search(r"(?:^|/)gemini-4(?:-|$)", m):
         return "gemini-3.8-flash"
     return None
 
 
 def _gemini_fallback_config(config: Any, fallback_model: str) -> Any:
-    """Clamp Hydrogen-only ``thinking_level='xhigh'`` before falling back to 3.8 Flash."""
-    if _gemini_hydrogen_model(fallback_model):
+    """Clamp unsupported ``thinking_level='xhigh'`` before falling back to 3.8 Flash."""
+    if _gemini_supports_xhigh(fallback_model):
         return config
     tc = getattr(config, "thinking_config", None)
     if tc is None:
@@ -842,7 +847,7 @@ class GeminiProvider(LLMProvider):
 
         config_opts: dict[str, Any] = {"max_output_tokens": self._max_tokens}
         if _gemini_38_model(self.model):
-            # 3.8 and 4.x reject sampling controls and minimal thinking. Omitting the
+            # Omit sampling controls on current models. Omitting the
             # level preserves the model default; shared UI effort maps safely.
             config_opts["max_output_tokens"] = min(self._max_tokens, 65_536)
             level = _gemini_thinking_level_for_effort(

@@ -203,7 +203,7 @@ class _DeferredToolsMixin:
 _ALWAYS_ADAPTIVE_ANTHROPIC_MODELS = frozenset({
     "fable-5-2", "fable-5-1", "fable-5",
     "mythos-5-2", "mythos-5-1", "mythos-5",
-    "opus-5-5", "sonnet-5-5",
+    "opus-5-6", "sonnet-5-6", "opus-5-5", "sonnet-5-5",
 })
 
 _BINDING_CONTROL_ANTHROPIC_MODELS = frozenset({
@@ -220,7 +220,7 @@ def _current_anthropic_model(model: str) -> str | None:
         (model or "").strip().lower(),
     )
     match = _re.search(
-        r"(?:^|[./])claude-(fable-5-2|fable-5-1|fable-5|mythos-5-2|mythos-5-1|mythos-5|opus-5-5|opus-5|sonnet-5-5|sonnet-5|haiku-5-5|haiku-5)"
+        r"(?:^|[./])claude-(fable-5-2|fable-5-1|fable-5|mythos-5-2|mythos-5-1|mythos-5|opus-5-[56]|opus-5|sonnet-5-[56]|sonnet-5|haiku-5-5|haiku-5)"
         r"(?:$|-(?:\d{8}(?:-v\d+)?|v\d+)(?::\d+)?$)",
         normalized,
     )
@@ -260,7 +260,7 @@ def _apply_current_anthropic_effort(kwargs: dict[str, Any], model: str, effort: 
         return
     if effort == "none" and current not in _ALWAYS_ADAPTIVE_ANTHROPIC_MODELS:
         kwargs["thinking"] = {"type": "disabled"}
-    # Fable 5.x, Mythos 5.x, and Opus/Sonnet 5.5 thinking is always adaptive;
+    # Fable 5.x, Mythos 5.x, and Opus/Sonnet 5.5+ thinking is always adaptive;
     # never send their rejected disabled mode. low also satisfies Opus 5 / Haiku
     # 5.5's effort ceiling when thinking is disabled.
     effective = "low" if effort in ("none", "minimal") else effort

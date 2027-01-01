@@ -9,7 +9,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 ARMS = ("baseline", "candidate")
 TOKEN_FIELDS = ("prompt_tokens", "input_tokens", "cached_input_tokens", "cache_creation_tokens", "output_tokens", "total_tokens", "requests")
@@ -187,6 +187,19 @@ def cost_from_usage(usage: dict[str, Any], prices: dict[str, Any]) -> float:
     return sum(usage[key] * prices[key] for key in ("input_tokens", "cached_input_tokens", "cache_creation_tokens", "output_tokens")) / 1_000_000
 
 
+class _ArmSummary(TypedDict):
+    runs: int
+    successes: int
+    score: float
+    total_tokens: int
+    latency_seconds: float
+    estimated_cost_usd: float | None
+    cost_per_successful_task_usd: float | None
+    then_run_requested: int
+    then_run_completed: int
+    provider_retries: int | None
+
+
 def compare(manifest: dict[str, Any], rows: list[dict[str, Any]], *, split: str = "heldout") -> dict[str, Any]:
     validate_manifest(manifest)
     if split not in ("development", "heldout"):
@@ -249,7 +262,7 @@ def compare(manifest: dict[str, Any], rows: list[dict[str, Any]], *, split: str 
         for repeat in range(manifest["repeats"]):
             if set(found[case, repeat, "baseline"]["response_models"]) != set(found[case, repeat, "candidate"]["response_models"]):
                 raise ValueError("actual response models differ across paired arms")
-    summary = {}
+    summary: dict[str, _ArmSummary] = {}
     for arm in ARMS:
         selected = [r for r in rows if r["arm"] == arm]
         successes = sum(r["passed"] for r in selected)

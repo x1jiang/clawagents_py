@@ -204,6 +204,8 @@ MODEL_PROFILES: dict[str, dict[str, int | float]] = {
     # ── Google — Gemini 4.x / 3.x (1M–2M context) ──────────────────────
     # Hydrogen (GA 2026-11-12), Carbon (GA 2026-11-10): 1,048,576 unified
     # window, 65,536 synchronous output.
+    "gemini-helium": {"max_input_tokens": 1_048_576, "max_output_tokens": 65_536, "budget_ratio": 0.90},
+    "gemini-4-neon": {"max_input_tokens": 1_048_576, "max_output_tokens": 65_536, "budget_ratio": 0.90},
     "gemini-4-hydrogen": {"max_input_tokens": 1_048_576, "max_output_tokens": 65_536, "budget_ratio": 0.90},
     "gemini-4-carbon": {"max_input_tokens": 1_048_576, "max_output_tokens": 65_536, "budget_ratio": 0.90},
     "gemini-4-argon": {"max_input_tokens": 1_048_576, "max_output_tokens": 65_536, "budget_ratio": 0.90},
@@ -239,6 +241,7 @@ MODEL_PROFILES: dict[str, dict[str, int | float]] = {
     "claude-mythos-5-2": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-mythos-5-1": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-mythos-5": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
+    "claude-opus-5-6": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-opus-5-5": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-opus-5": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-opus-4-8": {"max_input_tokens": 1_000_000, "budget_ratio": 0.85},
@@ -246,6 +249,7 @@ MODEL_PROFILES: dict[str, dict[str, int | float]] = {
     "claude-opus-4-6": {"max_input_tokens": 1_000_000, "budget_ratio": 0.85},
     "claude-opus-4-5": {"max_input_tokens": 200_000, "budget_ratio": 0.85},
     "claude-opus-4": {"max_input_tokens": 200_000, "budget_ratio": 0.85},
+    "claude-sonnet-5-6": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-sonnet-5-5": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-sonnet-5": {"max_input_tokens": 1_000_000, "max_output_tokens": 128_000, "budget_ratio": 0.85},
     "claude-sonnet-4-6": {"max_input_tokens": 1_000_000, "budget_ratio": 0.85},

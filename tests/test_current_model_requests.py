@@ -197,6 +197,7 @@ def anthropic_client(monkeypatch):
 
 
 @pytest.mark.parametrize("model", [
+    "claude-opus-5-6", "claude-sonnet-5-6",
     "claude-fable-5-2", "claude-mythos-5-2",
     "us.anthropic.claude-fable-5-2", "global.anthropic.claude-fable-5-2", "anthropic.claude-fable-5-2",
     "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5",
@@ -233,6 +234,8 @@ async def test_unset_claude_effort_preserves_model_default(anthropic_client, mod
     ("claude-fable-5-2", "adaptive"),
     ("claude-mythos-5-2", "adaptive"),
     ("claude-fable-5-1", "adaptive"),
+    ("claude-opus-5-6", "adaptive"),
+    ("claude-sonnet-5-6", "adaptive"),
     ("claude-opus-5-5", "adaptive"),
     ("claude-sonnet-5-5", "adaptive"),
     ("claude-opus-5", "disabled"),
@@ -757,3 +760,19 @@ def test_session_finalizer_does_not_attach_raw_response_to_rewritten_output(tmp_
     restored = SessionReader(state.session_file).reconstruct_messages()
     assert restored[-1].content == state.result
     assert restored[-1].anthropic_blocks is None
+
+
+@pytest.mark.parametrize("model,effort,expected", [
+    ("gemini-helium", "minimal", "minimal"),
+    ("models/gemini-helium", "none", "minimal"),
+    ("gemini-helium", "max", "xhigh"),
+    ("gemini-4-neon", "minimal", "low"),
+    ("gemini-4-neon", "xhigh", "xhigh"),
+])
+async def test_neon_helium_request(gemini_client, model, effort, expected):
+    await gemini_provider(model=model, effort=effort).chat([llm.LLMMessage("user", "test")])
+    config = gemini_client.aio.models.generate_content.call_args.kwargs["config"]
+    assert config.temperature is None and config.max_output_tokens == 65536
+    if expected == "xhigh" and not llm._sdk_supports_xhigh_thinking_level():
+        expected = "high"
+    assert config.thinking_config.thinking_level.value.lower() == expected

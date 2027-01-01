@@ -2,6 +2,8 @@ import pytest
 from clawagents.graph.model_profiles import resolve_model_profile, resolve_long_context_threshold
 
 @pytest.mark.parametrize("model,window,output", [
+ ("gemini-helium",1048576,65536), ("gemini-4-neon",1048576,65536),
+ ("claude-opus-5-6",1000000,128000), ("claude-sonnet-5-6",1000000,128000),
  ("grok-4.6",500000,None), ("gemini-4-hydrogen",1048576,65536), ("gemini-4-argon",1048576,65536), ("gemini-3.8-flash",1048576,65536),
  ("gpt-5.5",1050000,128000), ("gpt-5.4",1050000,128000),
  ("gpt-5.4-mini",400000,None), ("gpt-5.4-nano",400000,None),
